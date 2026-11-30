@@ -1,6 +1,6 @@
 {
   "name": "com.mavericks.userlayering",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "displayName": "Mavericks User Layering",
   "description": "Rule-based player stratification using completed-level metrics.",
   "unity": "2022.3",

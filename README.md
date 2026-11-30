@@ -15,13 +15,13 @@
 Unity 2022.3 及以上，在 Package Manager 选择 **Add package from git URL**，输入：
 
 ```text
-https://github.com/litao0324/com.mavl.userlayer.git#v0.1.0
+https://github.com/litao0324/com.mavl.userlayer.git#v0.1.1
 ```
 
 也可以在项目的 `Packages/manifest.json` 的 `dependencies` 中添加：
 
 ```json
-"com.mavericks.userlayering": "https://github.com/litao0324/com.mavl.userlayer.git#v0.1.0"
+"com.mavericks.userlayering": "https://github.com/litao0324/com.mavl.userlayer.git#v0.1.1"
 ```
 
 仓库名为 `com.mavl.userlayer`，UPM 包名仍为 `com.mavericks.userlayering`，命名空间仍为 `Mavericks.UserLayering`。由 UPM 自动解析 Newtonsoft JSON 依赖。提交项目的 `manifest.json` 和 `packages-lock.json`，以 Git Tag 固定使用版本。
