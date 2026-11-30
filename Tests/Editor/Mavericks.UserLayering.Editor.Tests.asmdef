@@ -1,0 +1,7 @@
+{
+  "name": "Mavericks.UserLayering.Editor.Tests",
+  "rootNamespace": "Mavericks.UserLayering.Tests",
+  "references": ["Mavericks.UserLayering"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

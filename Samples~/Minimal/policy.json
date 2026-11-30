@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "tiers": ["starter", "standard", "advanced", "expert"],
+  "nodes": [
+    { "endLevel": 3, "ruleSet": "first" }
+  ],
+  "loop": {
+    "enabled": true,
+    "interval": 2,
+    "count": null,
+    "ruleSet": "transitions"
+  },
+  "ruleSets": {
+    "first": {
+      "mode": "initial",
+      "fallback": "standard",
+      "groups": {
+        "any": [
+          {
+            "priority": 1,
+            "target": "advanced",
+            "match": "all",
+            "conditions": [
+              { "metric": "undo_count", "aggregation": "sum", "operator": "eq", "value": 0 }
+            ]
+          }
+        ]
+      }
+    },
+    "transitions": {
+      "mode": "transition",
+      "maxStep": 1,
+      "groups": {
+        "advanced": [
+          {
+            "priority": 1,
+            "target": "expert",
+            "match": "all",
+            "conditions": [
+              { "metric": "perfect_pass", "aggregation": "ratio_if", "filter": { "operator": "eq", "value": true }, "operator": "gte", "value": 100 }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

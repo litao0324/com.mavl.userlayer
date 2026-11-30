@@ -1,0 +1,8 @@
+.DS_Store
+*.csproj
+*.sln
+.idea/
+.vscode/
+# Unity Samples~ 是正式发布内容，覆盖本机可能存在的 *~ 忽略规则。
+!Samples~/
+!Samples~/**
