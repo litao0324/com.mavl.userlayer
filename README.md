@@ -15,13 +15,13 @@
 Unity 2022.3 及以上，在 Package Manager 选择 **Add package from git URL**，输入：
 
 ```text
-https://github.com/litao0324/com.mavl.userlayer.git#v0.1.1
+https://github.com/litao0324/com.mavl.userlayer.git#v0.1.2
 ```
 
 也可以在项目的 `Packages/manifest.json` 的 `dependencies` 中添加：
 
 ```json
-"com.mavericks.userlayering": "https://github.com/litao0324/com.mavl.userlayer.git#v0.1.1"
+"com.mavericks.userlayering": "https://github.com/litao0324/com.mavl.userlayer.git#v0.1.2"
 ```
 
 仓库名为 `com.mavl.userlayer`，UPM 包名仍为 `com.mavericks.userlayering`，命名空间仍为 `Mavericks.UserLayering`。由 UPM 自动解析 Newtonsoft JSON 依赖。提交项目的 `manifest.json` 和 `packages-lock.json`，以 Git Tag 固定使用版本。
@@ -47,7 +47,18 @@ https://github.com/litao0324/com.mavl.userlayer.git#v0.1.1
 
 ## 策略兼容
 
-`schemaVersion: 1` 支持至少一个指定节点，第一条节点使用 `initial` 规则集，其余节点和循环使用 `transition`。节点后才生效。循环次数 `null` 表示持续循环。后续升降档 `maxStep` 默认 1，可由策略调整，宿主也可指定更严格上限。旧策略使用固定档名时，宿主可以传入档位顺序和旧名映射来兼容。
+`schemaVersion: 1` 支持指定节点，第一条节点使用 `initial` 规则集，其余节点和循环使用 `transition`。
+也支持 `nodes: []` 并开启循环，此时必须提供 `loop.initialTier`；宿主以 `policy.InitialTier` 初始化尚无历史的分层上下文。
+首个窗口从第 1 关开始，长度为循环间隔。节点后才生效。循环次数 `null` 表示持续循环。
+后续升降档 `maxStep` 默认 1，可由策略调整，宿主也可指定更严格上限。旧策略使用固定档名时，宿主可以传入档位顺序和旧名映射来兼容。
+
+比较支持 `lte/gte/lt/gt/eq/neq/between`，分别为 ≤、≥、<、>、=、≠、含边界区间。
+`between` 同时读取 `value` 与 `upperValue`，要求两者有限且下限不大于上限；上下限相同合法。
+数值单关 `filter` 和聚合结果均使用同一比较规则，区间在 AND／OR 中始终是一个原子条件。
+统计支持 `sum/avg/min/max/count_if/ratio_if`，占比结果使用 0–100%，不取整。
+布尔单关筛选按网页工具的 `eq/neq`、`true/false` 契约读取，样本中的布尔值由宿主编码为 1／0。
+规则按优先级匹配；缺失或非有限指标仍按原有策略兜底，不补零。
+新增自定义指标需要宿主实际采集，通用规则库不会生成或猜测业务数据。
 
 更换策略阈值可沿用已有档位及评估游标，从后续节点继续。若要改档位 ID 或让新策略重新分层，宿主需迁移或新建独立上下文。
 

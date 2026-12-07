@@ -33,6 +33,7 @@ namespace Mavericks.UserLayering
             [Preserve] public int Interval { get; set; }
             [Preserve] public int? Count { get; set; }
             [Preserve] public string RuleSet { get; set; }
+            [Preserve] public string InitialTier { get; set; }
         }
 
         [Preserve]
@@ -60,6 +61,7 @@ namespace Mavericks.UserLayering
             [Preserve] public string Aggregation { get; set; }
             [Preserve] public string Operator { get; set; }
             [Preserve] public double? Value { get; set; }
+            [Preserve] public double? UpperValue { get; set; }
             [Preserve] public Filter Filter { get; set; }
         }
 
@@ -68,14 +70,18 @@ namespace Mavericks.UserLayering
         {
             [Preserve] public string Operator { get; set; }
             [Preserve] public JValue Value { get; set; }
+            [Preserve] public JValue UpperValue { get; set; }
 
             public double Threshold => Value.Type == JTokenType.Boolean
                 ? ((bool)Value ? 1d : 0d) : (double)Value;
+            public double UpperThreshold => UpperValue.Type == JTokenType.Boolean
+                ? ((bool)UpperValue ? 1d : 0d) : (double)UpperValue;
         }
 
         private readonly Configuration _config;
 
-        public int FirstEndLevel => _config.Nodes[0].EndLevel;
+        public int FirstEndLevel => _config.Nodes.Length > 0 ? _config.Nodes[0].EndLevel : _config.Loop.Interval;
+        public string InitialTier => _config.Nodes.Length == 0 ? _config.Loop.InitialTier : null;
         public int LongestWindow { get; }
 
         private LevelLayeringPolicy(Configuration config, int longestWindow)
@@ -92,7 +98,8 @@ namespace Mavericks.UserLayering
             IReadOnlyDictionary<string, string> aliases = null, int? maximumTransitionStep = null)
         {
             Configuration config = JsonConvert.DeserializeObject<Configuration>(json);
-            if (config == null || config.SchemaVersion != 1 || config.Nodes == null || config.Nodes.Length == 0 ||
+            if (config == null || config.SchemaVersion != 1 || config.Nodes == null ||
+                (config.Nodes.Length == 0 && config.Loop?.Enabled != true) ||
                 config.RuleSets == null || maximumTransitionStep is < 0)
                 throw new FormatException("策略必须为 schemaVersion 1，且包含有效的节点和规则集。");
 
@@ -115,6 +122,12 @@ namespace Mavericks.UserLayering
                 if (cycle.Interval <= 0 || cycle.Count is <= 0)
                     throw new FormatException("循环间隔和有限循环次数必须大于零。");
                 ValidateRuleSet(config, cycle.RuleSet, false, tiers, aliases, maximumTransitionStep, validated);
+                if (config.Nodes.Length == 0)
+                {
+                    cycle.InitialTier = NormalizeTier(cycle.InitialTier, aliases);
+                    if (cycle.InitialTier == null || !tiers.ContainsKey(cycle.InitialTier))
+                        throw new FormatException("仅循环策略需要有效的 loop.initialTier。");
+                }
                 longestWindow = Math.Max(longestWindow, cycle.Interval);
             }
 
@@ -188,6 +201,7 @@ namespace Mavericks.UserLayering
             if (condition == null || string.IsNullOrEmpty(condition.Metric) || !TryValidateOperator(condition.Operator) ||
                 !condition.Value.HasValue || !IsFinite(condition.Value.Value))
                 throw new FormatException("分层统计条件的指标、比较符或阈值无效。");
+            ValidateInterval(condition.Operator, condition.Value.Value, condition.UpperValue);
 
             switch (condition.Aggregation)
             {
@@ -199,15 +213,27 @@ namespace Mavericks.UserLayering
                 case "count_if":
                 case "ratio_if":
                     Filter filter = condition.Filter;
-                    if (!TryValidateOperator(filter?.Operator) || filter.Value == null ||
-                        (filter.Value.Type != JTokenType.Integer &&
-                         filter.Value.Type != JTokenType.Float &&
-                         filter.Value.Type != JTokenType.Boolean) || !IsFinite(filter.Threshold))
+                    if (!TryValidateOperator(filter?.Operator) || !IsNumericOrBoolean(filter.Value) || !IsFinite(filter.Threshold))
                         throw new FormatException("分层筛选条件的比较符或阈值无效。");
+                    if (filter.Operator == "between")
+                    {
+                        if (!IsNumericOrBoolean(filter.UpperValue))
+                            throw new FormatException("分层筛选区间必须提供有效的上限 upperValue。");
+                        ValidateInterval(filter.Operator, filter.Threshold, filter.UpperThreshold);
+                    }
                     return;
                 default:
                     throw new FormatException("不支持的分层统计方式。");
             }
+        }
+
+        private static bool IsNumericOrBoolean(JValue value) => value != null &&
+            (value.Type == JTokenType.Integer || value.Type == JTokenType.Float || value.Type == JTokenType.Boolean);
+
+        private static void ValidateInterval(string op, double lower, double? upper)
+        {
+            if (op == "between" && (!upper.HasValue || !IsFinite(upper.Value) || upper.Value < lower))
+                throw new FormatException("区间（含边界）需要有限的 upperValue，且上限不能小于下限 value。");
         }
 
         /// <summary>
@@ -298,6 +324,8 @@ namespace Mavericks.UserLayering
             double total = 0, min = double.PositiveInfinity, max = double.NegativeInfinity;
             bool filtered = condition.Aggregation == "count_if" || condition.Aggregation == "ratio_if";
             double threshold = filtered ? condition.Filter.Threshold : 0;
+            double? upperThreshold = filtered && condition.Filter.Operator == "between"
+                ? condition.Filter.UpperThreshold : (double?)null;
             int matching = 0;
             passes = false;
             for (int i = index; i < index + count; i++)
@@ -307,7 +335,7 @@ namespace Mavericks.UserLayering
                 total += n;
                 min = Math.Min(min, n);
                 max = Math.Max(max, n);
-                if (filtered && Compare(n, condition.Filter.Operator, threshold))
+                if (filtered && Compare(n, condition.Filter.Operator, threshold, upperThreshold))
                     matching++;
             }
 
@@ -320,11 +348,11 @@ namespace Mavericks.UserLayering
                 "count_if" => matching,
                 _ => (double)matching / count * 100
             };
-            passes = Compare(actual, condition.Operator, condition.Value.Value);
+            passes = Compare(actual, condition.Operator, condition.Value.Value, condition.UpperValue);
             return true;
         }
 
-        private static bool Compare(double actual, string op, double expected) => op switch
+        private static bool Compare(double actual, string op, double expected, double? upper = null) => op switch
         {
             "lte" => actual <= expected,
             "gte" => actual >= expected,
@@ -332,11 +360,12 @@ namespace Mavericks.UserLayering
             "gt" => actual > expected,
             "eq" => actual == expected,
             "neq" => actual != expected,
+            "between" => upper.HasValue && actual >= expected && actual <= upper.Value,
             _ => false
         };
 
         private static bool TryValidateOperator(string op) =>
-            op == "lte" || op == "gte" || op == "lt" || op == "gt" || op == "eq" || op == "neq";
+            op == "lte" || op == "gte" || op == "lt" || op == "gt" || op == "eq" || op == "neq" || op == "between";
 
         private static bool IsFinite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
     }
